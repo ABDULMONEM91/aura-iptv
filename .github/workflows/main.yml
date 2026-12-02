@@ -26,8 +26,7 @@ jobs:
       - name: Prepare Web Assets and Capacitor
         run: |
           mkdir -p www
-          sed -i '1{/^```html/d;}' index.html
-          cp index.html www/index.html
+          node -e "const fs=require('fs'); let c=fs.readFileSync('index.html','utf8').replace(/^\s*\`\`\`html\s*/i,'').replace(/\s*\`\`\`\s*$/,''); fs.writeFileSync('www/index.html',c);"
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap init "AURA IPTV" "com.auraiptv.player" --web-dir www
@@ -40,6 +39,25 @@ jobs:
       - name: Generate AURA App Icon
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
-          convert -size 512x512 radial-gradient:#0f1c38-#03050a \
-            -fill "rgba(255,255,255,0.12)" -stroke "rgba(147,197,253,0.7)" -strokewidth 6 \
-            -draw "roundrectangle 36,36
+          convert -size 512x512 xc:'#0b1730' -fill '#38bdf8' -draw 'roundrectangle 48,48 464,464 96,96' -fill '#0b1730' -gravity center -pointsize 240 -annotate +0+10 'A' icon.png || true
+          if [ -f icon.png ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p android/app/src/main/res/$dir
+              cp icon.png android/app/src/main/res/$dir/ic_launcher.png
+              cp icon.png android/app/src/main/res/$dir/ic_launcher_round.png
+              cp icon.png android/app/src/main/res/$dir/ic_launcher_foreground.png
+            done
+          fi
+
+      - name: Build Android Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURA-IPTV-App
+          path: android/app/build/outputs/apk/debug/app-debug.apk
