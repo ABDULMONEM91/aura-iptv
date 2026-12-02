@@ -1,13 +1,14 @@
-name: Build AURA IPTV APK
+name: Build AURA TOD APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,41 +24,178 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Prepare Web Assets and Capacitor
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare web assets
         run: |
           mkdir -p www
-          node -e "const fs=require('fs'); let c=fs.readFileSync('index.html','utf8').replace(/^\s*\`\`\`html\s*/i,'').replace(/\s*\`\`\`\s*$/,''); fs.writeFileSync('www/index.html',c);"
+          cp index.html www/index.html
+          [ -f capacitor.config.json ] && cp capacitor.config.json www/capacitor.config.json || true
+
+      - name: Initialize Capacitor Android project
+        run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "AURA IPTV" "com.auraiptv.player" --web-dir www
-          npx cap add android
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/http@6
+          npx cap add android || true
+          npx cap sync android
 
-      - name: Configure App Permissions and HTTP Support
+      - name: Generate AURA TOD-Style App Icons
         run: |
-          sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
+          python3 - << 'EOF'
+          import os, zlib, struct
 
-      - name: Generate AURA App Icon
+          GLYPHS = {
+              'A': [
+                  "01110",
+                  "10001",
+                  "10001",
+                  "11111",
+                  "10001",
+                  "10001",
+                  "10001",
+              ],
+              'U': [
+                  "10001",
+                  "10001",
+                  "10001",
+                  "10001",
+                  "10001",
+                  "10001",
+                  "01110",
+              ],
+              'R': [
+                  "11110",
+                  "10001",
+                  "10001",
+                  "11110",
+                  "10100",
+                  "10010",
+                  "10001",
+              ],
+          }
+
+          def make_png(size):
+              w = h = size
+              raw = bytearray()
+              cx, cy = w / 2.0, h / 2.0
+
+              word = ["A", "U", "R", "A"]
+              gw, gh = 5, 7
+              gap = 1
+              total_cols = len(word) * gw + (len(word) - 1) * gap
+              cell = max(1.0, (w * 0.78) / total_cols)
+              start_x = cx - (total_cols * cell) / 2.0
+              start_y = cy - (gh * cell) / 2.0
+
+              for y in range(h):
+                  raw.append(0)
+                  for x in range(w):
+                      r, g, b, a = 5, 5, 7, 255
+
+                      dx = (x - cx) / (w * 0.45)
+                      dy = (y - cy) / (h * 0.30)
+                      dist = (dx*dx + dy*dy) ** 0.5
+                      if dist < 1.0:
+                          glow = ((1.0 - dist) ** 2) * 0.24
+                          r = min(255, int(r + 245 * glow))
+                          g = min(255, int(g + 158 * glow))
+                          b = min(255, int(b + 11 * glow))
+
+                      hit = False
+                      for idx, ch in enumerate(word):
+                          gx0 = start_x + idx * (gw + gap) * cell
+                          gy0 = start_y
+                          gx1 = gx0 + gw * cell
+                          gy1 = gy0 + gh * cell
+                          if gx0 <= x < gx1 and gy0 <= y < gy1:
+                              col = int((x - gx0) / cell)
+                              row = int((y - gy0) / cell)
+                              if 0 <= row < gh and 0 <= col < gw and GLYPHS[ch][row][col] == "1":
+                                  hit = True
+                                  break
+
+                      if hit:
+                          t = max(0.0, min(1.0, (y - start_y) / max(1.0, gh * cell)))
+                          r = int(255 * (1.0 - 0.04 * t))
+                          g = int(196 * (1.0 - t) + 122 * t)
+                          b = int(16 * (1.0 - t) + 0 * t)
+                          a = 255
+
+                      raw.extend((r, g, b, a))
+
+              def chunk(tag, data):
+                  return struct.pack("!I", len(data)) + tag + data + struct.pack("!I", zlib.crc32(tag + data) & 0xffffffff)
+
+              ihdr = struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)
+              idat = zlib.compress(bytes(raw), level=9)
+              return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          res_root = "android/app/src/main/res"
+          for folder, px in sizes.items():
+              out_dir = os.path.join(res_root, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              png_data = make_png(px)
+              for name in ["ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"]:
+                  with open(os.path.join(out_dir, name), "wb") as f:
+                      f.write(png_data)
+          EOF
+
+      - name: Configure AndroidManifest permissions & external players
         run: |
-          sudo apt-get update && sudo apt-get install -y imagemagick
-          convert -size 512x512 xc:'#0b1730' -fill '#38bdf8' -draw 'roundrectangle 48,48 464,464 96,96' -fill '#0b1730' -gravity center -pointsize 240 -annotate +0+10 'A' icon.png || true
-          if [ -f icon.png ]; then
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
-              mkdir -p android/app/src/main/res/$dir
-              cp icon.png android/app/src/main/res/$dir/ic_launcher.png
-              cp icon.png android/app/src/main/res/$dir/ic_launcher_round.png
-              cp icon.png android/app/src/main/res/$dir/ic_launcher_foreground.png
-            done
-          fi
+          python3 - << 'EOF'
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              content = f.read()
+
+          perms = [
+              '<uses-permission android:name="android.permission.INTERNET" />',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+          ]
+          for p in perms:
+              if p not in content:
+                  content = content.replace("<manifest ", "<manifest\n    xmlns:tools=\"http://schemas.android.com/tools\" ", 1) if 'xmlns:tools=' not in content else content
+                  content = content.replace("<application", p + "\n\n    <application", 1)
+
+          if 'android:usesCleartextTraffic=' not in content:
+              content = content.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          else:
+              content = content.replace('android:usesCleartextTraffic="false"', 'android:usesCleartextTraffic="true"')
+
+          queries_block = """
+    <queries>
+        <package android:name="org.videolan.vlc" />
+        <package android:name="com.mxtech.videoplayer.ad" />
+        <package android:name="com.mxtech.videoplayer.pro" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+    </queries>
+"""
+          if "<queries>" not in content:
+              content = content.replace("</manifest>", queries_block + "\n</manifest>")
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(content)
+          EOF
 
       - name: Build Android Debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AURA-IPTV-App
+          name: AURA-TOD-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
