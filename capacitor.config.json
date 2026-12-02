@@ -1,0 +1,14 @@
+{
+  "appId": "com.aura.todsport",
+  "appName": "AURA TOD",
+  "webDir": "www",
+  "server": {
+    "cleartext": true,
+    "androidScheme": "http"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}
