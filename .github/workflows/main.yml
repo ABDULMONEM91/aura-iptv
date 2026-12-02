@@ -42,11 +42,11 @@ jobs:
 
       - name: Generate AURA TOD-Style App Icons
         run: |
-          python3 - << 'EOF'
+          python3 -c '
           import os, zlib, struct
 
           GLYPHS = {
-              'A': [
+              "A": [
                   "01110",
                   "10001",
                   "10001",
@@ -55,7 +55,7 @@ jobs:
                   "10001",
                   "10001",
               ],
-              'U': [
+              "U": [
                   "10001",
                   "10001",
                   "10001",
@@ -64,7 +64,7 @@ jobs:
                   "10001",
                   "01110",
               ],
-              'R': [
+              "R": [
                   "11110",
                   "10001",
                   "10001",
@@ -79,7 +79,6 @@ jobs:
               w = h = size
               raw = bytearray()
               cx, cy = w / 2.0, h / 2.0
-
               word = ["A", "U", "R", "A"]
               gw, gh = 5, 7
               gap = 1
@@ -92,10 +91,9 @@ jobs:
                   raw.append(0)
                   for x in range(w):
                       r, g, b, a = 5, 5, 7, 255
-
                       dx = (x - cx) / (w * 0.45)
                       dy = (y - cy) / (h * 0.30)
-                      dist = (dx*dx + dy*dy) ** 0.5
+                      dist = (dx * dx + dy * dy) ** 0.5
                       if dist < 1.0:
                           glow = ((1.0 - dist) ** 2) * 0.24
                           r = min(255, int(r + 245 * glow))
@@ -119,7 +117,7 @@ jobs:
                           t = max(0.0, min(1.0, (y - start_y) / max(1.0, gh * cell)))
                           r = int(255 * (1.0 - 0.04 * t))
                           g = int(196 * (1.0 - t) + 122 * t)
-                          b = int(16 * (1.0 - t) + 0 * t)
+                          b = int(16 * (1.0 - t))
                           a = 255
 
                       raw.extend((r, g, b, a))
@@ -146,47 +144,36 @@ jobs:
               for name in ["ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"]:
                   with open(os.path.join(out_dir, name), "wb") as f:
                       f.write(png_data)
-          EOF
+          '
 
       - name: Configure AndroidManifest permissions & external players
         run: |
-          python3 - << 'EOF'
+          python3 -c '
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r", encoding="utf-8") as f:
               content = f.read()
 
           perms = [
-              '<uses-permission android:name="android.permission.INTERNET" />',
-              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
-              '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+              "<uses-permission android:name=\"android.permission.INTERNET\" />",
+              "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />",
+              "<uses-permission android:name=\"android.permission.WAKE_LOCK\" />",
           ]
           for p in perms:
               if p not in content:
-                  content = content.replace("<manifest ", "<manifest\n    xmlns:tools=\"http://schemas.android.com/tools\" ", 1) if 'xmlns:tools=' not in content else content
                   content = content.replace("<application", p + "\n\n    <application", 1)
 
-          if 'android:usesCleartextTraffic=' not in content:
-              content = content.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          if "android:usesCleartextTraffic=" not in content:
+              content = content.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1)
           else:
-              content = content.replace('android:usesCleartextTraffic="false"', 'android:usesCleartextTraffic="true"')
+              content = content.replace("android:usesCleartextTraffic=\"false\"", "android:usesCleartextTraffic=\"true\"")
 
-          queries_block = """
-    <queries>
-        <package android:name="org.videolan.vlc" />
-        <package android:name="com.mxtech.videoplayer.ad" />
-        <package android:name="com.mxtech.videoplayer.pro" />
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:mimeType="video/*" />
-        </intent>
-    </queries>
-"""
+          queries_block = "\n    <queries>\n        <package android:name=\"org.videolan.vlc\" />\n        <package android:name=\"com.mxtech.videoplayer.ad\" />\n        <package android:name=\"com.mxtech.videoplayer.pro\" />\n        <intent>\n            <action android:name=\"android.intent.action.VIEW\" />\n            <data android:mimeType=\"video/*\" />\n        </intent>\n    </queries>\n"
           if "<queries>" not in content:
-              content = content.replace("</manifest>", queries_block + "\n</manifest>")
+              content = content.replace("</manifest>", queries_block + "</manifest>")
 
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(content)
-          EOF
+          '
 
       - name: Build Android Debug APK
         run: |
